@@ -1,18 +1,30 @@
 name: QA Automation Suite
 
-# Workflow definition: what triggers a run and where it runs.
 on:
   push:
     branches: [ main ]
   pull_request:
     branches: [ main ]
-  workflow_dispatch: {}   # allows running manually from the Actions tab
+  workflow_dispatch: {}
   schedule:
-    - cron: '0 6 * * 1-5'  # weekday scheduling example, per the "Scheduling" module
+    - cron: '0 6 * * 1-5'
 
 jobs:
   test:
     runs-on: ubuntu-latest
+
+    # A throwaway SQL Server instance that lives only for this run. This is
+    # necessary because GitHub's runners have no network path to a database
+    # running on a developer's own machine -- "localhost" here means the
+    # runner itself, not your laptop.
+    services:
+      sqlserver:
+        image: mcr.microsoft.com/mssql/server:2022-latest
+        env:
+          ACCEPT_EULA: "Y"
+          MSSQL_SA_PASSWORD: ${{ secrets.DB_PASSWORD }}
+        ports:
+          - 1433:1433
 
     steps:
       - name: Check out code
@@ -28,15 +40,37 @@ jobs:
       - name: Set up Chrome
         uses: browser-actions/setup-chrome@v1
 
-      # Secrets & variables: DB credentials and app URL never live in the
-      # repo. They're configured once in Settings -> Secrets and variables
-      # -> Actions, and injected here as environment variables. ConfigReader
-      # picks these up automatically (see its env-override logic).
+      - name: Install sqlcmd
+        run: |
+          curl -fsSL https://packages.microsoft.com/keys/microsoft.asc | sudo gpg --dearmor -o /etc/apt/trusted.gpg.d/microsoft.gpg
+          curl -fsSL https://packages.microsoft.com/config/ubuntu/22.04/prod.list | sudo tee /etc/apt/sources.list.d/mssql-release.list
+          sudo apt-get update
+          sudo ACCEPT_EULA=Y apt-get install -y mssql-tools18 unixodbc-dev
+          echo "/opt/mssql-tools18/bin" >> "$GITHUB_PATH"
+
+      - name: Wait for SQL Server, then seed it
+        env:
+          MSSQL_SA_PASSWORD: ${{ secrets.DB_PASSWORD }}
+        run: |
+          for i in $(seq 1 30); do
+            if sqlcmd -S localhost -U sa -P "$MSSQL_SA_PASSWORD" -C -Q "SELECT 1" > /dev/null 2>&1; then
+              echo "SQL Server is ready"
+              break
+            fi
+            echo "Waiting for SQL Server... ($i)"
+            sleep 2
+          done
+          sqlcmd -S localhost -U sa -P "$MSSQL_SA_PASSWORD" -C -i db/seed.sql
+
+      # Only the DB password is a real secret. The app URL and DB
+      # username/URL below aren't sensitive (SauceDemo is public, and this
+      # database only ever exists for the lifetime of this one CI run), so
+      # they're hardcoded here instead of requiring extra repo secrets.
       - name: Run automation suite
         env:
-          APP_BASE_URL: ${{ secrets.APP_BASE_URL }}
-          DB_URL: ${{ secrets.DB_URL }}
-          DB_USERNAME: ${{ secrets.DB_USERNAME }}
+          APP_BASE_URL: "https://www.saucedemo.com/"
+          DB_URL: "jdbc:sqlserver://localhost:1433;databaseName=travel_portfolio;encrypt=true;trustServerCertificate=true"
+          DB_USERNAME: "sa"
           DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
           HEADLESS: "true"
         run: mvn -B clean test
