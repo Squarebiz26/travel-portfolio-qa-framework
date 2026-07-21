@@ -1,0 +1,57 @@
+name: QA Automation Suite
+
+# Workflow definition: what triggers a run and where it runs.
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch: {}   # allows running manually from the Actions tab
+  schedule:
+    - cron: '0 6 * * 1-5'  # weekday scheduling example, per the "Scheduling" module
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+          cache: 'maven'
+
+      - name: Set up Chrome
+        uses: browser-actions/setup-chrome@v1
+
+      # Secrets & variables: DB credentials and app URL never live in the
+      # repo. They're configured once in Settings -> Secrets and variables
+      # -> Actions, and injected here as environment variables. ConfigReader
+      # picks these up automatically (see its env-override logic).
+      - name: Run automation suite
+        env:
+          APP_BASE_URL: ${{ secrets.APP_BASE_URL }}
+          DB_URL: ${{ secrets.DB_URL }}
+          DB_USERNAME: ${{ secrets.DB_USERNAME }}
+          DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+          HEADLESS: "true"
+        run: mvn -B clean test
+
+      - name: Upload Extent report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: automation-report
+          path: test-output/reports/**
+
+      - name: Upload failure screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: failure-screenshots
+          path: test-output/screenshots/**
+          if-no-files-found: ignore

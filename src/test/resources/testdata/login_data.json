@@ -1,0 +1,32 @@
+[
+  {
+    "caseName": "valid_standard_user",
+    "username": "standard_user",
+    "password": "secret_sauce",
+    "expectedResult": "SUCCESS"
+  },
+  {
+    "caseName": "valid_problem_user",
+    "username": "problem_user",
+    "password": "secret_sauce",
+    "expectedResult": "SUCCESS"
+  },
+  {
+    "caseName": "locked_out_user",
+    "username": "locked_out_user",
+    "password": "secret_sauce",
+    "expectedResult": "FAILURE"
+  },
+  {
+    "caseName": "wrong_password",
+    "username": "standard_user",
+    "password": "wrong_password",
+    "expectedResult": "FAILURE"
+  },
+  {
+    "caseName": "empty_credentials",
+    "username": "",
+    "password": "",
+    "expectedResult": "FAILURE"
+  }
+]
